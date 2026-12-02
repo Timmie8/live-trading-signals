@@ -28,7 +28,7 @@
     h1 { font-size: 1.3rem; margin: 0 0 8px 0; }
     h2 { font-size: 1.05rem; margin: 0 0 10px 0; }
     p { color: var(--muted); font-size: 0.88rem; line-height: 1.45; margin: 0 0 12px 0; }
-    input, select { width: 100%; padding: 11px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 0.95rem; margin-bottom: 10px; }
+    input, select { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 0.98rem; margin-bottom: 10px; }
     button { width: 100%; padding: 12px; border: none; border-radius: 10px; font-size: 0.95rem; font-weight: 700; cursor: pointer; }
     .btn-blue { background: var(--blue); color: #fff; }
     .btn-green { background: var(--green); color: #052e16; }
@@ -41,7 +41,7 @@
     .admin-tag { background: rgba(245,158,11,0.2); color: #fcd34d; }
     .trade-box { background: #0f172a; border-left: 4px solid var(--green); border-radius: 10px; padding: 14px; margin-top: 10px; }
     .trade-box.sell { border-left-color: var(--red); }
-    .user-row { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; font-size: 0.88rem; }
+    .user-row { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; font-size: 0.9rem; }
     .hidden { display: none; }
     .help { background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.35); border-radius: 10px; padding: 12px; font-size: 0.83rem; line-height: 1.45; margin-top: 12px; }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -50,23 +50,22 @@
 <body>
 <div class="wrap">
 
-  <!-- 1. LOGIN SCHERM -->
+  <!-- 1. LOGIN SCHERM (ALLEEN TOEGANGSCODE) -->
   <div id="login-view" class="card">
     <h1>🔐 Live Signals Login</h1>
-    <p>Log in met je e-mailadres en persoonlijke toegangscode.</p>
-    <input type="email" id="user-email" placeholder="Jouw e-mailadres">
-    <input type="text" id="user-code" placeholder="Toegangscode">
+    <p>Vul je toegangscode in om direct toegang te krijgen.</p>
+    <input type="text" id="access-code-input" placeholder="Toegangscode (bijv. VIP123)" autocomplete="off" autocapitalize="characters">
     <button class="btn-blue" onclick="login()">Inloggen</button>
   </div>
 
-  <!-- 2. KLANT & LIVE SIGNALS DASHBOARD -->
+  <!-- 2. DASHBOARD -->
   <div id="app-view" class="hidden">
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
         <h1>🚨 Live Signals</h1>
         <span id="notif-badge" class="badge off">Melding UIT</span>
       </div>
-      <p id="user-label"></p>
+      <p id="role-label"></p>
 
       <button id="btn-enable" class="btn-green" onclick="enableAlerts()">🔔 Zet meldingen + hard geluid AAN</button>
       <button class="btn-ghost" onclick="playLoudAlarm()">🔊 Test alarmgeluid</button>
@@ -89,26 +88,23 @@
       </div>
     </div>
 
-    <!-- 3. BEHEERDERSPANEEL (ALLEEN ZICHTBAAR VOOR BEHEERDER) -->
+    <!-- 3. BEHEERDERSPANEEL -->
     <div id="admin-panel" class="hidden">
       <div class="card" style="border: 1px solid rgba(245,158,11,0.4);">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <h2>👑 Beheerder: Klanten Toegang</h2>
+          <h2>👑 Beheerder: Klantcodes</h2>
           <span class="badge admin-tag">ADMIN</span>
         </div>
-        <p>Voeg hier klanten toe en geef ze een persoonlijke toegangscode.</p>
+        <p>Maak nieuwe toegangscodes aan voor klanten of trek ze in.</p>
 
-        <input type="password" id="gh-token" placeholder="GitHub Token (eenmalig invullen op jouw telefoon)">
-        <div class="row-2">
-          <input type="email" id="new-client-email" placeholder="Klant e-mail">
-          <input type="text" id="new-client-code" placeholder="Code (bijv. JAN01)">
-        </div>
-        <button class="btn-amber" onclick="addClient()">➕ Klant toevoegen & opslaan</button>
+        <input type="password" id="gh-token" placeholder="GitHub Token (eenmalig op jouw telefoon)">
+        <input type="text" id="new-client-code" placeholder="Nieuwe klantcode (bijv. KLANT10)">
+        <button class="btn-amber" onclick="addClientCode()">➕ Code toevoegen & opslaan</button>
 
         <div id="clients-list" style="margin-top:14px;"></div>
       </div>
 
-      <!-- SNEL EEN TRADE VERSTUREN ALS BEHEERDER -->
+      <!-- SNEL EEN TRADE VERSTUREN -->
       <div class="card" style="border: 1px solid rgba(16,185,129,0.4);">
         <h2>📡 Direct Trade Versturen</h2>
         <div class="row-2">
@@ -123,7 +119,7 @@
           <input type="text" id="t-sl" placeholder="Stop Loss">
         </div>
         <input type="text" id="t-tp" placeholder="Take Profit">
-        <button class="btn-green" onclick="sendTradeFromAdmin()">🚀 Verstuur signaal naar alle klanten</button>
+        <button class="btn-green" onclick="sendTradeFromAdmin()">🚀 Verstuur signaal</button>
       </div>
     </div>
 
@@ -135,12 +131,11 @@
 
 <script>
   // === INSTELLINGEN (PAS DEZE AAN) ===
-  const ADMIN_EMAIL = 'admin@jouwsite.nl'; // Jouw beheerders e-mail
-  const ADMIN_CODE  = 'BEHEER2026';        // Jouw beheerders wachtwoord
-  const GITHUB_OWNER = 'JOUW_GITHUB_NAAM'; // Jouw GitHub gebruikersnaam
+  const ADMIN_CODE   = 'BEHEER99';         // Jouw beheerderscode (alleen code nodig)
+  const GITHUB_OWNER = 'JOUW_GITHUB_NAAM'; // Jouw GitHub-gebruikersnaam
   const GITHUB_REPO  = 'live-trade-signals';
 
-  let clients = [];
+  let clientCodes = [];
   let lastSeenSignalId = localStorage.getItem('last_signal_id') || '';
 
   if ('serviceWorker' in navigator) {
@@ -150,10 +145,10 @@
   }
 
   window.addEventListener('DOMContentLoaded', async () => {
-    await loadClients();
-    const savedEmail = localStorage.getItem('signal_email');
+    await loadClientCodes();
+    const savedCode = localStorage.getItem('signal_code');
     const isAdmin = localStorage.getItem('signal_is_admin') === 'true';
-    if (savedEmail) openApp(savedEmail, isAdmin);
+    if (savedCode) openApp(savedCode, isAdmin);
 
     const savedToken = localStorage.getItem('gh_admin_token');
     if (savedToken && document.getElementById('gh-token')) {
@@ -165,59 +160,59 @@
     setInterval(() => checkLatestSignal(false), 5000);
   });
 
-  async function loadClients() {
+  async function loadClientCodes() {
     try {
       const res = await fetch('./users.json?t=' + Date.now(), { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data)) clients = data;
+        if (Array.isArray(data)) {
+          // Ondersteunt zowel ["CODE1", "CODE2"] als [{ "code": "CODE1" }]
+          clientCodes = data
+            .map(item => typeof item === 'string' ? item : (item && item.code ? item.code : ''))
+            .map(c => String(c).trim().toUpperCase())
+            .filter(Boolean);
+        }
       }
     } catch (_) {}
   }
 
   async function login() {
-    const email = document.getElementById('user-email').value.trim().toLowerCase();
-    const code = document.getElementById('user-code').value.trim().toUpperCase();
-
-    if (!email || !code) {
-      alert('Vul zowel je e-mailadres als je toegangscode in.');
+    const code = document.getElementById('access-code-input').value.trim().toUpperCase();
+    if (!code) {
+      alert('Vul een toegangscode in.');
       return;
     }
 
-    // 1. Check Beheerder
-    if (email === ADMIN_EMAIL.toLowerCase() && code === ADMIN_CODE.toUpperCase()) {
-      localStorage.setItem('signal_email', email);
+    if (code === ADMIN_CODE.trim().toUpperCase()) {
+      localStorage.setItem('signal_code', code);
       localStorage.setItem('signal_is_admin', 'true');
-      openApp(email, true);
+      openApp(code, true);
       return;
     }
 
-    // 2. Check Klantenlijst uit users.json
-    await loadClients();
-    const validClient = clients.find(
-      c => c.email.trim().toLowerCase() === email && c.code.trim().toUpperCase() === code
-    );
-
-    if (!validClient) {
-      alert('Geen toegang: e-mailadres of toegangscode is onjuist (of ingetrokken).');
+    await loadClientCodes();
+    if (!clientCodes.includes(code)) {
+      alert('Ongeldige of verlopen toegangscode.');
       return;
     }
 
-    localStorage.setItem('signal_email', email);
+    localStorage.setItem('signal_code', code);
     localStorage.setItem('signal_is_admin', 'false');
-    openApp(email, false);
+    openApp(code, false);
   }
 
   function logout() {
-    localStorage.removeItem('signal_email');
+    localStorage.removeItem('signal_code');
     localStorage.removeItem('signal_is_admin');
     location.reload();
   }
 
-  function openApp(email, isAdmin) {
+  function openApp(code, isAdmin) {
     document.getElementById('login-view').classList.add('hidden');
     document.getElementById('app-view').classList.remove('hidden');
-    document.getElementById('user-label').textContent = 'Ingelogd als: ' + email;
+    document.getElementById('role-label').textContent = isAdmin
+      ? 'Ingelogd als: Beheerder'
+      : 'Actieve code: ' + code;
 
     if (isAdmin) {
       document.getElementById('admin-panel').classList.remove('hidden');
@@ -227,40 +222,34 @@
 
   function renderClientsList() {
     const container = document.getElementById('clients-list');
-    if (!clients.length) {
-      container.innerHTML = '<p>Nog geen klanten toegevoegd.</p>';
+    if (!clientCodes.length) {
+      container.innerHTML = '<p>Nog geen klantcodes aangemaakt.</p>';
       return;
     }
-    container.innerHTML = clients.map((c, idx) => `
+    container.innerHTML = clientCodes.map((code, idx) => `
       <div class="user-row">
-        <div>
-          <strong>${c.email}</strong><br>
-          <span style="color:#94a3b8; font-size:0.8rem;">Code: <b>${c.code}</b></span>
-        </div>
-        <button class="btn-red" onclick="removeClient(${idx})">Intrekken</button>
+        <strong>${code}</strong>
+        <button class="btn-red" onclick="removeClientCode(${idx})">Intrekken</button>
       </div>
     `).join('');
   }
 
-  async function addClient() {
-    const email = document.getElementById('new-client-email').value.trim().toLowerCase();
+  async function addClientCode() {
     const code = document.getElementById('new-client-code').value.trim().toUpperCase();
-    if (!email || !code) {
-      alert('Vul e-mailadres en toegangscode in voor de klant.');
+    if (!code) {
+      alert('Vul een klantcode in.');
       return;
     }
-    // Vervang als e-mail al bestaat, anders toevoegen
-    clients = clients.filter(c => c.email !== email);
-    clients.push({ email, code });
-
-    document.getElementById('new-client-email').value = '';
+    if (!clientCodes.includes(code)) {
+      clientCodes.push(code);
+    }
     document.getElementById('new-client-code').value = '';
     renderClientsList();
     await syncClientsToGithub();
   }
 
-  async function removeClient(index) {
-    clients.splice(index, 1);
+  async function removeClientCode(index) {
+    clientCodes.splice(index, 1);
     renderClientsList();
     await syncClientsToGithub();
   }
@@ -268,11 +257,12 @@
   async function syncClientsToGithub() {
     const token = document.getElementById('gh-token').value.trim();
     if (!token) {
-      alert('Vul je GitHub Token in om de klantenlijst op te slaan.');
+      alert('Vul je GitHub Token in om codes op te slaan.');
       return;
     }
     localStorage.setItem('gh_admin_token', token);
 
+    const payloadUsers = clientCodes.map(code => ({ code }));
     const res = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/dispatches`, {
       method: 'POST',
       headers: {
@@ -283,12 +273,12 @@
       },
       body: JSON.stringify({
         event_type: 'update_users',
-        client_payload: { users: clients }
+        client_payload: { users: payloadUsers }
       })
     });
 
     if (res.status === 204) {
-      alert('Opgeslagen! Binnen ~30 seconden heeft deze klant toegang.');
+      alert('Codes opgeslagen! Klanten kunnen deze code direct gebruiken.');
     } else {
       alert('Opslaan mislukt (status ' + res.status + '). Controleer je GitHub Token en repo-naam.');
     }
@@ -323,7 +313,7 @@
     });
 
     if (res.status === 204) {
-      alert('Trade verzonden! Alle klanten ontvangen zo direct het signaal + geluid.');
+      alert('Trade verzonden!');
     } else {
       alert('Verzenden mislukt (status ' + res.status + ').');
     }
@@ -393,7 +383,7 @@
         lastSeenSignalId = data.id;
         localStorage.setItem('last_signal_id', data.id);
 
-        if (!isInitialLoad && localStorage.getItem('signal_email')) {
+        if (!isInitialLoad && localStorage.getItem('signal_code')) {
           playLoudAlarm();
           if ('Notification' in window && Notification.permission === 'granted') {
             new Notification(`🚨 ${data.symbol} (${data.side})`, {
