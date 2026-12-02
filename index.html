@@ -108,7 +108,7 @@
       <div class="card" style="border: 1px solid rgba(16,185,129,0.4);">
         <h2>📡 Direct Trade Versturen</h2>
         <div class="row-2">
-          <input type="text" id="t-symbol" placeholder="Symbol (bijv. NVDA)">
+          <input type="text" id="t-symbol" placeholder="Symbol (bijv. TSLA)">
           <select id="t-side">
             <option value="BUY">BUY</option>
             <option value="SELL">SELL</option>
@@ -130,17 +130,20 @@
 <audio id="alarm-audio" src="./alarm.mp3" preload="auto"></audio>
 
 <script>
-  // === INSTELLINGEN (PAS DEZE AAN) ===
-  const ADMIN_CODE   = 'BEHEER99';           // Jouw beheerderscode (alleen code nodig)
-  const GITHUB_OWNER = 'timmie8';            // Jouw GitHub-gebruikersnaam (kleine letters)
+  // === INSTELLINGEN ===
+  const ADMIN_CODE   = 'BEHEER99';
+  const GITHUB_OWNER = 'timmie8';
   const GITHUB_REPO  = 'live-trading-signals';
+  const GITHUB_BRANCH = 'main';
+
+  const RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/${GITHUB_BRANCH}`;
 
   let clientCodes = [];
   let lastSeenSignalId = localStorage.getItem('last_signal_id') || '';
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./service-worker.js').catch(console.error);
+      navigator.serviceWorker.register('./service-worker.js?v=6').catch(console.error);
     });
   }
 
@@ -160,19 +163,32 @@
     setInterval(() => checkLatestSignal(false), 5000);
   });
 
-  async function loadClientCodes() {
-    try {
-      const res = await fetch('./users.json?t=' + Date.now(), { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          clientCodes = data
-            .map(item => typeof item === 'string' ? item : (item && item.code ? item.code : ''))
-            .map(c => String(c).trim().toUpperCase())
-            .filter(Boolean);
+  async function fetchFreshJson(fileName) {
+    const bust = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+    const urls = [
+      `${RAW_BASE}/${fileName}?t=${bust}`,
+      `./${fileName}?t=${bust}`
+    ];
+
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (res.ok) {
+          return await res.json();
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async function loadClientCodes() {
+    const data = await fetchFreshJson('users.json');
+    if (Array.isArray(data)) {
+      clientCodes = data
+        .map(item => typeof item === 'string' ? item : (item && item.code ? item.code : ''))
+        .map(c => String(c).trim().toUpperCase())
+        .filter(Boolean);
+    }
   }
 
   async function login() {
@@ -221,272 +237,4 @@
 
   function renderClientsList() {
     const container = document.getElementById('clients-list');
-    if (!clientCodes.length) {
-      container.innerHTML = '<p>Nog geen klantcodes aangemaakt.</p>';
-      return;
-    }
-    container.innerHTML = clientCodes.map((code, idx) => `
-      <div class="user-row">
-        <strong>${code}</strong>
-        <button class="btn-red" onclick="removeClientCode(${idx})">Intrekken</button>
-      </div>
-    `).join('');
-  }
-
-  async function addClientCode() {
-    const code = document.getElementById('new-client-code').value.trim().toUpperCase();
-    if (!code) {
-      alert('Vul een klantcode in.');
-      return;
-    }
-    if (!clientCodes.includes(code)) {
-      clientCodes.push(code);
-    }
-    document.getElementById('new-client-code').value = '';
-    renderClientsList();
-    await syncClientsToGithub();
-  }
-
-  async function removeClientCode(index) {
-    clientCodes.splice(index, 1);
-    renderClientsList();
-    await syncClientsToGithub();
-  }
-
-  function ghHeaders(token) {
-    return {
-      'Accept': 'application/vnd.github+json',
-      'Authorization': `Bearer ${token}`,
-      'X-GitHub-Api-Version': '2022-11-28',
-      'Content-Type': 'application/json'
-    };
-  }
-
-  function toBase64Utf8(str) {
-    const bytes = new TextEncoder().encode(str);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    return btoa(bin);
-  }
-
-  async function upsertRepoFile(token, path, contentStr, message) {
-    const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${path}`;
-    let sha = '';
-
-    const getRes = await fetch(url, { headers: ghHeaders(token) });
-    if (getRes.ok) {
-      const existing = await getRes.json();
-      if (existing && existing.sha) sha = existing.sha;
-    } else if (getRes.status === 401) {
-      throw new Error('Ongeldig of verlopen GitHub Token (status 401).');
-    } else if (getRes.status === 404) {
-      throw new Error(`Repository ${GITHUB_OWNER}/${GITHUB_REPO} niet gevonden of geen toegang met dit token (status 404).`);
-    }
-
-    const body = {
-      message,
-      content: toBase64Utf8(contentStr)
-    };
-    if (sha) body.sha = sha;
-
-    const putRes = await fetch(url, {
-      method: 'PUT',
-      headers: ghHeaders(token),
-      body: JSON.stringify(body)
-    });
-
-    if (!putRes.ok) {
-      const errJson = await putRes.json().catch(() => ({}));
-      throw new Error(`Opslaan van ${path} mislukt (status ${putRes.status}): ${errJson.message || 'onbekende fout'}`);
-    }
-  }
-
-  async function triggerDispatchOrFallback(token, eventType, payload, fallbackFilePath, fallbackJsonStr, commitMsg) {
-    const dispatchRes = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/dispatches`, {
-      method: 'POST',
-      headers: ghHeaders(token),
-      body: JSON.stringify({
-        event_type: eventType,
-        client_payload: payload
-      })
-    });
-
-    if (dispatchRes.status === 204) {
-      return 'via workflow';
-    }
-
-    if (dispatchRes.status === 401) {
-      throw new Error('Ongeldig of verlopen GitHub Token (status 401).');
-    }
-
-    // Bij 404 (bijv. nog geen workflow met dit event_type) direct naar het JSON-bestand schrijven
-    await upsertRepoFile(token, fallbackFilePath, fallbackJsonStr, commitMsg);
-    return 'direct opgeslagen';
-  }
-
-  async function syncClientsToGithub() {
-    const token = document.getElementById('gh-token').value.trim();
-    if (!token) {
-      alert('Vul je GitHub Token in om codes op te slaan.');
-      return;
-    }
-    localStorage.setItem('gh_admin_token', token);
-
-    const payloadUsers = clientCodes.map(code => ({ code }));
-    try {
-      const mode = await triggerDispatchOrFallback(
-        token,
-        'update_users',
-        { users: payloadUsers },
-        'users.json',
-        JSON.stringify(payloadUsers, null, 2) + '\n',
-        'Update users.json vanuit app'
-      );
-      alert(`Codes opgeslagen (${mode})! Klanten kunnen deze code gebruiken zodra GitHub Pages is bijgewerkt.`);
-    } catch (err) {
-      alert(err.message);
-    }
-  }
-
-  async function sendTradeFromAdmin() {
-    const token = document.getElementById('gh-token').value.trim();
-    const symbol = document.getElementById('t-symbol').value.trim().toUpperCase();
-    const side = document.getElementById('t-side').value;
-    const entry = document.getElementById('t-entry').value.trim();
-    const sl = document.getElementById('t-sl').value.trim();
-    const tp = document.getElementById('t-tp').value.trim();
-
-    if (!token || !symbol || !entry) {
-      alert('Vul minimaal je GitHub Token, Symbol en Entry in.');
-      return;
-    }
-    localStorage.setItem('gh_admin_token', token);
-
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
-    const signalPayload = {
-      id: 'sig-' + Date.now(),
-      symbol,
-      side,
-      entry,
-      sl,
-      tp,
-      time: timeStr
-    };
-
-    try {
-      const mode = await triggerDispatchOrFallback(
-        token,
-        'new_trade',
-        signalPayload,
-        'signal.json',
-        JSON.stringify(signalPayload, null, 2) + '\n',
-        `Nieuw signaal: ${symbol} ${side}`
-      );
-      renderSignal(signalPayload);
-      lastSeenSignalId = signalPayload.id;
-      localStorage.setItem('last_signal_id', signalPayload.id);
-      alert(`Trade verzonden (${mode})!`);
-    } catch (err) {
-      alert(err.message);
-    }
-  }
-
-  // === MELDINGEN & GELUID ===
-  async function enableAlerts() {
-    playLoudAlarm();
-    if (!('Notification' in window)) {
-      alert('Op iPhone: zet deze pagina eerst via Safari op je beginscherm.');
-      return;
-    }
-    const perm = await Notification.requestPermission();
-    refreshBadge();
-    if (perm === 'granted') alert('Meldingen en geluid staan aan!');
-  }
-
-  function refreshBadge() {
-    const badge = document.getElementById('notif-badge');
-    const btn = document.getElementById('btn-enable');
-    if ('Notification' in window && Notification.permission === 'granted') {
-      badge.textContent = 'Meldingen AAN';
-      badge.className = 'badge on';
-      btn.textContent = '✅ Meldingen zijn actief';
-    }
-  }
-
-  function playLoudAlarm() {
-    const audio = document.getElementById('alarm-audio');
-    if (audio) {
-      audio.volume = 1.0;
-      audio.currentTime = 0;
-      audio.play().catch(() => fallbackBeep());
-    } else {
-      fallbackBeep();
-    }
-  }
-
-  function fallbackBeep() {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    [950, 1250, 950, 1400].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.16);
-      gain.gain.setValueAtTime(0.9, ctx.currentTime + idx * 0.16);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + idx * 0.16 + 0.15);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + idx * 0.16);
-      osc.stop(ctx.currentTime + idx * 0.16 + 0.16);
-    });
-  }
-
-  async function checkLatestSignal(isInitialLoad) {
-    try {
-      const res = await fetch('./signal.json?t=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (!data || !data.id) return;
-
-      renderSignal(data);
-
-      if (data.id !== lastSeenSignalId) {
-        lastSeenSignalId = data.id;
-        localStorage.setItem('last_signal_id', data.id);
-
-        if (!isInitialLoad && localStorage.getItem('signal_code')) {
-          playLoudAlarm();
-          if ('Notification' in window && Notification.permission === 'granted') {
-            new Notification(`🚨 ${data.symbol} (${data.side})`, {
-              body: `Entry: ${data.entry} | SL: ${data.sl} | TP: ${data.tp}`,
-              icon: './icon-192.png',
-              vibrate: [600, 200, 600]
-            });
-          }
-        }
-      }
-    } catch (_) {}
-  }
-
-  function renderSignal(data) {
-    const box = document.getElementById('trade-card');
-    const isSell = String(data.side || '').toUpperCase().includes('SELL');
-    box.className = isSell ? 'trade-box sell' : 'trade-box';
-    box.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <strong style="font-size:1.05rem;">${data.symbol || 'TRADE'} • ${data.side || ''}</strong>
-        <span style="font-size:0.78rem; color:#94a3b8;">${data.time || ''}</span>
-      </div>
-      <div style="margin-top:8px; font-size:0.92rem; line-height:1.5;">
-        Entry: <b>${data.entry || '-'}</b><br>
-        Stop Loss: <b>${data.sl || '-'}</b><br>
-        Take Profit: <b>${data.tp || '-'}</b>
-      </div>
-    `;
-    document.getElementById('last-id').textContent = 'ID: ' + data.id;
-  }
-</script>
-</body>
-</html>
+    if
