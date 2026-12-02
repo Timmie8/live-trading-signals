@@ -137,10 +137,11 @@
 
   let clientCodes = [];
   let lastSeenSignalId = localStorage.getItem('last_signal_id') || '';
+  let lastRenderedSignal = null;
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./service-worker.js?v=12').catch(() => {});
+      navigator.serviceWorker.register('./service-worker.js?v=13').catch(() => {});
     });
   }
 
@@ -172,20 +173,36 @@
   });
 
   async function fetchFreshJson(fileName) {
-    const bust = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-    const urls = [
-      `${RAW_BASE}/${fileName}?t=${bust}`,
-      `./${fileName}?t=${bust}`
-    ];
+    const bust = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${performance.now().toFixed(0)}`;
+    const primaryUrl = `${RAW_BASE}/${fileName}?nocache=${bust}`;
+    const fallbackUrl = `./${fileName}?nocache=${bust}`;
 
-    for (const url of urls) {
-      try {
-        const res = await fetch(url, { cache: 'no-store' });
-        if (res.ok) {
-          return await res.json();
+    try {
+      const res = await fetch(primaryUrl, {
+        cache: 'no-store',
+        headers: {
+          'Pragma': 'no-cache',
+          'Cache-Control': 'no-cache, no-store, must-revalidate'
         }
-      } catch (_) {}
-    }
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (_) {}
+
+    try {
+      const resFallback = await fetch(fallbackUrl, {
+        cache: 'no-store',
+        headers: {
+          'Pragma': 'no-cache',
+          'Cache-Control': 'no-cache, no-store, must-revalidate'
+        }
+      });
+      if (resFallback.ok) {
+        return await resFallback.json();
+      }
+    } catch (_) {}
+
     return null;
   }
 
@@ -409,6 +426,7 @@
         JSON.stringify(signalPayload, null, 2) + '\n',
         `Nieuw signaal: ${symbol} ${side}`
       );
+      lastRenderedSignal = signalPayload;
       renderSignal(signalPayload);
       lastSeenSignalId = signalPayload.id;
       localStorage.setItem('last_signal_id', signalPayload.id);
@@ -464,6 +482,18 @@
     const data = await fetchFreshJson('signal.json');
     if (!data || !data.id) return;
 
+    if (
+      lastRenderedSignal &&
+      lastRenderedSignal.id &&
+      data.id !== lastRenderedSignal.id &&
+      String(data.id).startsWith('sig-') &&
+      String(lastRenderedSignal.id).startsWith('sig-')
+    ) {
+      const newTs = Number(String(data.id).replace('sig-', '')) || 0;
+      const oldTs = Number(String(lastRenderedSignal.id).replace('sig-', '')) || 0;
+      if (newTs < oldTs) return;
+    }
+
     renderSignal(data);
 
     if (data.id !== lastSeenSignalId) {
@@ -495,6 +525,7 @@
       return;
     }
 
+    lastRenderedSignal = data;
     const isSell = String(data.side || '').toUpperCase().includes('SELL');
     box.className = isSell ? 'trade-box sell' : 'trade-box';
     box.innerHTML = `
