@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Live Trade Signals</title>
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TradeSignals">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #10b981;
+      --red: #ef4444;
+      --blue: #3b82f6;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 18px; display: flex; justify-content: center; min-height: 100vh; }
+    .wrap { width: 100%; max-width: 430px; }
+    .card { background: var(--card); border-radius: 16px; padding: 20px; margin-bottom: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
+    h1 { font-size: 1.35rem; margin: 0 0 8px 0; }
+    p { color: var(--muted); font-size: 0.9rem; line-height: 1.45; margin: 0 0 14px 0; }
+    input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 1rem; margin-bottom: 10px; }
+    button { width: 100%; padding: 13px; border: none; border-radius: 10px; font-size: 0.98rem; font-weight: 700; cursor: pointer; }
+    .btn-blue { background: var(--blue); color: #fff; }
+    .btn-green { background: var(--green); color: #052e16; }
+    .btn-ghost { background: transparent; border: 1px solid #475569; color: var(--text); margin-top: 8px; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+    .off { background: rgba(239,68,68,0.2); color: #fca5a5; }
+    .on { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+    .trade-box { background: #0f172a; border-left: 4px solid var(--green); border-radius: 10px; padding: 14px; margin-top: 10px; }
+    .trade-box.sell { border-left-color: var(--red); }
+    .hidden { display: none; }
+    .help { background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.35); border-radius: 10px; padding: 12px; font-size: 0.84rem; line-height: 1.45; margin-top: 12px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <!-- EENMALIGE LOGIN -->
+  <div id="login-view" class="card">
+    <h1>🔐 Klanten Login</h1>
+    <p>Log eenmalig in om live trade-meldingen met geluid te ontvangen.</p>
+    <input type="email" id="user-email" placeholder="Jouw e-mailadres">
+    <input type="password" id="user-code" placeholder="Toegangscode (bijv. VIP)">
+    <button class="btn-blue" onclick="login()">Inloggen</button>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div id="app-view" class="hidden">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <h1>🚨 Live Signals</h1>
+        <span id="notif-badge" class="badge off">Geluid/Melding UIT</span>
+      </div>
+      <p id="user-label"></p>
+
+      <button id="btn-enable" class="btn-green" onclick="enableAlerts()">🔔 Zet meldingen + geluid AAN</button>
+      <button class="btn-ghost" onclick="playLoudAlarm()">🔊 Test hard geluid</button>
+
+      <div class="help">
+        <strong>Op startscherm zetten:</strong><br>
+        • <b>iPhone (Safari):</b> Tik op <i>Deel</i> &rarr; <i>Zet op beginscherm</i>.<br>
+        • <b>Android (Chrome):</b> Tik op <i>⋮</i> &rarr; <i>App installeren</i>.
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h1 style="font-size:1.1rem; margin:0;">Laatste Trade</h1>
+        <span id="last-id" style="font-size:0.75rem; color:var(--muted);">Wacht op signaal...</span>
+      </div>
+      <div id="trade-card" class="trade-box">
+        <strong>Geen recente trade</strong>
+        <p style="margin:6px 0 0 0;">Zodra er een trade wordt geplaatst, verschijnt deze hier direct.</p>
+      </div>
+    </div>
+
+    <button class="btn-ghost" style="padding:10px; font-size:0.85rem;" onclick="logout()">Uitloggen</button>
+  </div>
+</div>
+
+<audio id="alarm-audio" src="./alarm.mp3" preload="auto"></audio>
+
+<script>
+  const ACCESS_CODE = 'VIP'; // Pas dit aan naar jouw gewenste toegangscode
+  let lastSeenSignalId = localStorage.getItem('last_signal_id') || '';
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./service-worker.js').catch(console.error);
+    });
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const savedEmail = localStorage.getItem('signal_email');
+    if (savedEmail) openApp(savedEmail);
+    refreshBadge();
+    checkLatestSignal(true);
+    setInterval(() => checkLatestSignal(false), 5000); // Controleert elke 5 sec op nieuwe trades
+  });
+
+  function login() {
+    const email = document.getElementById('user-email').value.trim();
+    const code = document.getElementById('user-code').value.trim();
+    if (!email || code !== ACCESS_CODE) {
+      alert('Controleer je e-mailadres en toegangscode.');
+      return;
+    }
+    localStorage.setItem('signal_email', email);
+    openApp(email);
+  }
+
+  function logout() {
+    localStorage.removeItem('signal_email');
+    location.reload();
+  }
+
+  function openApp(email) {
+    document.getElementById('login-view').classList.add('hidden');
+    document.getElementById('app-view').classList.remove('hidden');
+    document.getElementById('user-label').textContent = 'Ingelogd als: ' + email;
+  }
+
+  async function enableAlerts() {
+    playLoudAlarm();
+    if (!('Notification' in window)) {
+      alert('Op iPhone: zet deze pagina eerst via Safari op je beginscherm.');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    refreshBadge();
+    if (perm === 'granted') {
+      alert('Meldingen en geluid staan aan!');
+    } else {
+      alert('Meldingen zijn uitgeschakeld in de browser/telefoon.');
+    }
+  }
+
+  function refreshBadge() {
+    const badge = document.getElementById('notif-badge');
+    const btn = document.getElementById('btn-enable');
+    if ('Notification' in window && Notification.permission === 'granted') {
+      badge.textContent = 'Meldingen AAN';
+      badge.className = 'badge on';
+      btn.textContent = '✅ Meldingen zijn actief';
+    }
+  }
+
+  function playLoudAlarm() {
+    const audio = document.getElementById('alarm-audio');
+    if (audio) {
+      audio.volume = 1.0;
+      audio.currentTime = 0;
+      audio.play().catch(() => fallbackBeep());
+    } else {
+      fallbackBeep();
+    }
+  }
+
+  function fallbackBeep() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [950, 1250, 950, 1400].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.16);
+      gain.gain.setValueAtTime(0.9, ctx.currentTime + idx * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + idx * 0.16 + 0.15);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.16);
+      osc.stop(ctx.currentTime + idx * 0.16 + 0.16);
+    });
+  }
+
+  async function checkLatestSignal(isInitialLoad) {
+    try {
+      const res = await fetch('./signal.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.id) return;
+
+      renderSignal(data);
+
+      if (data.id !== lastSeenSignalId) {
+        lastSeenSignalId = data.id;
+        localStorage.setItem('last_signal_id', data.id);
+
+        if (!isInitialLoad && localStorage.getItem('signal_email')) {
+          playLoudAlarm();
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification(`🚨 ${data.symbol} (${data.side})`, {
+              body: `Entry: ${data.entry} | SL: ${data.sl} | TP: ${data.tp}`,
+              icon: './icon-192.png',
+              vibrate: [600, 200, 600]
+            });
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  function renderSignal(data) {
+    const box = document.getElementById('trade-card');
+    const isSell = String(data.side || '').toUpperCase().includes('SELL') || String(data.side || '').toUpperCase().includes('SHORT');
+    box.className = isSell ? 'trade-box sell' : 'trade-box';
+    box.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="font-size:1.05rem;">${data.symbol || 'TRADE'} • ${data.side || ''}</strong>
+        <span style="font-size:0.78rem; color:#94a3b8;">${data.time || ''}</span>
+      </div>
+      <div style="margin-top:8px; font-size:0.92rem; line-height:1.5;">
+        Entry: <b>${data.entry || '-'}</b><br>
+        Stop Loss: <b>${data.sl || '-'}</b><br>
+        Take Profit: <b>${data.tp || '-'}</b>
+      </div>
+    `;
+    document.getElementById('last-id').textContent = 'ID: ' + data.id;
+  }
+</script>
+</body>
+</html>
