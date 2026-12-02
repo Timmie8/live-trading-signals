@@ -1,1 +1,9 @@
-{"id":"init-1","symbol":"BUY","side":"BUY",www.swingstocktraders.com" }
+{
+  "id": "init-1",
+  "symbol": "BUY",
+  "side": "BUY",
+  "entry": "www.swingstocktraders.com",
+  "sl": "-",
+  "tp": "-",
+  "time": "20:05"
+}
