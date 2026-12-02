@@ -140,7 +140,7 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./service-worker.js?v=11').catch(() => {});
+      navigator.serviceWorker.register('./service-worker.js?v=12').catch(() => {});
     });
   }
 
@@ -207,7 +207,6 @@
       return;
     }
 
-    // Beheercode werkt direct zonder netwerkafhankelijkheid
     if (code === ADMIN_CODE.trim().toUpperCase()) {
       localStorage.setItem('signal_code', code);
       localStorage.setItem('signal_is_admin', 'true');
@@ -471,11 +470,11 @@
       lastSeenSignalId = data.id;
       localStorage.setItem('last_signal_id', data.id);
 
-      if (!isInitialLoad && localStorage.getItem('signal_code')) {
+      if (!isInitialLoad && localStorage.getItem('signal_code') && data.symbol && data.entry && data.entry !== '-') {
         playLoudAlarm();
         if ('Notification' in window && Notification.permission === 'granted') {
           new Notification(`🚨 ${data.symbol} (${data.side})`, {
-            body: `Entry: ${data.entry} | SL: ${data.sl} | TP: ${data.tp}`,
+            body: `Entry: ${data.entry} | SL: ${data.sl || '-'} | TP: ${data.tp || '-'}`,
             vibrate: [600, 200, 600]
           });
         }
@@ -486,15 +485,25 @@
   function renderSignal(data) {
     const box = document.getElementById('trade-card');
     if (!box) return;
+    if (!data || !data.symbol || !data.entry || data.entry === '-') {
+      box.className = 'trade-box';
+      box.innerHTML = `
+        <strong>Geen recente trade</strong>
+        <p style="margin:6px 0 0 0;">Zodra er een trade wordt geplaatst, verschijnt deze hier direct met geluid.</p>
+      `;
+      document.getElementById('last-id').textContent = data && data.id ? 'ID: ' + data.id : 'Wacht op signaal...';
+      return;
+    }
+
     const isSell = String(data.side || '').toUpperCase().includes('SELL');
     box.className = isSell ? 'trade-box sell' : 'trade-box';
     box.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <strong style="font-size:1.05rem;">${data.symbol || 'TRADE'} • ${data.side || ''}</strong>
+        <strong style="font-size:1.05rem;">${data.symbol} • ${data.side || ''}</strong>
         <span style="font-size:0.78rem; color:#94a3b8;">${data.time || ''}</span>
       </div>
       <div style="margin-top:8px; font-size:0.92rem; line-height:1.5;">
-        Entry: <b>${data.entry || '-'}</b><br>
+        Entry: <b>${data.entry}</b><br>
         Stop Loss: <b>${data.sl || '-'}</b><br>
         Take Profit: <b>${data.tp || '-'}</b>
       </div>
