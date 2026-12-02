@@ -9,7 +9,6 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="TradeSignals">
-  <link rel="apple-touch-icon" href="./icon-192.png">
   <style>
     :root {
       --bg: #0f172a;
@@ -50,12 +49,12 @@
 <body>
 <div class="wrap">
 
-  <!-- 1. LOGIN SCHERM (ALLEEN TOEGANGSCODE) -->
+  <!-- 1. LOGIN SCHERM -->
   <div id="login-view" class="card">
     <h1>🔐 Live Signals Login</h1>
     <p>Vul je toegangscode in om direct toegang te krijgen.</p>
     <input type="text" id="access-code-input" placeholder="Toegangscode (bijv. VIP123)" autocomplete="off" autocapitalize="characters">
-    <button class="btn-blue" onclick="login()">Inloggen</button>
+    <button type="button" class="btn-blue" onclick="login()">Inloggen</button>
   </div>
 
   <!-- 2. DASHBOARD -->
@@ -67,8 +66,8 @@
       </div>
       <p id="role-label"></p>
 
-      <button id="btn-enable" class="btn-green" onclick="enableAlerts()">🔔 Zet meldingen + hard geluid AAN</button>
-      <button class="btn-ghost" onclick="playLoudAlarm()">🔊 Test alarmgeluid</button>
+      <button type="button" id="btn-enable" class="btn-green" onclick="enableAlerts()">🔔 Zet meldingen + hard geluid AAN</button>
+      <button type="button" class="btn-ghost" onclick="playLoudAlarm()">🔊 Test alarmgeluid</button>
 
       <div class="help">
         <strong>Zet op je startscherm:</strong><br>
@@ -99,7 +98,7 @@
 
         <input type="password" id="gh-token" placeholder="GitHub Token (eenmalig op jouw telefoon)">
         <input type="text" id="new-client-code" placeholder="Nieuwe klantcode (bijv. KLANT10)">
-        <button class="btn-amber" onclick="addClientCode()">➕ Code toevoegen & opslaan</button>
+        <button type="button" class="btn-amber" onclick="addClientCode()">➕ Code toevoegen & opslaan</button>
 
         <div id="clients-list" style="margin-top:14px;"></div>
       </div>
@@ -119,21 +118,19 @@
           <input type="text" id="t-sl" placeholder="Stop Loss">
         </div>
         <input type="text" id="t-tp" placeholder="Take Profit">
-        <button class="btn-green" onclick="sendTradeFromAdmin()">🚀 Verstuur signaal</button>
+        <button type="button" class="btn-green" onclick="sendTradeFromAdmin()">🚀 Verstuur signaal</button>
       </div>
     </div>
 
-    <button class="btn-ghost" style="padding:10px; font-size:0.85rem;" onclick="logout()">Uitloggen</button>
+    <button type="button" class="btn-ghost" style="padding:10px; font-size:0.85rem;" onclick="logout()">Uitloggen</button>
   </div>
 </div>
 
-<audio id="alarm-audio" src="./alarm.mp3" preload="auto"></audio>
-
 <script>
   // === INSTELLINGEN ===
-  const ADMIN_CODE   = 'BEHEER99';
-  const GITHUB_OWNER = 'timmie8';
-  const GITHUB_REPO  = 'live-trading-signals';
+  const ADMIN_CODE    = 'BEHEER99';
+  const GITHUB_OWNER  = 'timmie8';
+  const GITHUB_REPO   = 'live-trading-signals';
   const GITHUB_BRANCH = 'main';
 
   const RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/${GITHUB_BRANCH}`;
@@ -143,15 +140,23 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./service-worker.js?v=6').catch(console.error);
+      navigator.serviceWorker.register('./service-worker.js?v=11').catch(() => {});
     });
   }
 
   window.addEventListener('DOMContentLoaded', async () => {
-    await loadClientCodes();
+    const inputEl = document.getElementById('access-code-input');
+    if (inputEl) {
+      inputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') login();
+      });
+    }
+
     const savedCode = localStorage.getItem('signal_code');
     const isAdmin = localStorage.getItem('signal_is_admin') === 'true';
-    if (savedCode) openApp(savedCode, isAdmin);
+    if (savedCode) {
+      openApp(savedCode, isAdmin);
+    }
 
     const savedToken = localStorage.getItem('gh_admin_token');
     if (savedToken && document.getElementById('gh-token')) {
@@ -159,6 +164,9 @@
     }
 
     refreshBadge();
+    await loadClientCodes();
+    if (isAdmin) renderClientsList();
+
     checkLatestSignal(true);
     setInterval(() => checkLatestSignal(false), 5000);
   });
@@ -192,16 +200,19 @@
   }
 
   async function login() {
-    const code = document.getElementById('access-code-input').value.trim().toUpperCase();
+    const input = document.getElementById('access-code-input');
+    const code = (input ? input.value : '').trim().toUpperCase();
     if (!code) {
       alert('Vul een toegangscode in.');
       return;
     }
 
+    // Beheercode werkt direct zonder netwerkafhankelijkheid
     if (code === ADMIN_CODE.trim().toUpperCase()) {
       localStorage.setItem('signal_code', code);
       localStorage.setItem('signal_is_admin', 'true');
       openApp(code, true);
+      loadClientCodes().then(() => renderClientsList());
       return;
     }
 
@@ -237,4 +248,259 @@
 
   function renderClientsList() {
     const container = document.getElementById('clients-list');
-    if
+    if (!container) return;
+    if (!clientCodes.length) {
+      container.innerHTML = '<p>Nog geen klantcodes aangemaakt.</p>';
+      return;
+    }
+    container.innerHTML = clientCodes.map((code, idx) => `
+      <div class="user-row">
+        <strong>${code}</strong>
+        <button type="button" class="btn-red" onclick="removeClientCode(${idx})">Intrekken</button>
+      </div>
+    `).join('');
+  }
+
+  async function addClientCode() {
+    const code = document.getElementById('new-client-code').value.trim().toUpperCase();
+    if (!code) {
+      alert('Vul een klantcode in.');
+      return;
+    }
+    if (!clientCodes.includes(code)) {
+      clientCodes.push(code);
+    }
+    document.getElementById('new-client-code').value = '';
+    renderClientsList();
+    await syncClientsToGithub();
+  }
+
+  async function removeClientCode(index) {
+    clientCodes.splice(index, 1);
+    renderClientsList();
+    await syncClientsToGithub();
+  }
+
+  function ghHeaders(token) {
+    return {
+      'Accept': 'application/vnd.github+json',
+      'Authorization': `Bearer ${token}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json'
+    };
+  }
+
+  function toBase64Utf8(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  async function upsertRepoFile(token, path, contentStr, message) {
+    const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${path}`;
+    let sha = '';
+
+    const getRes = await fetch(url, { headers: ghHeaders(token), cache: 'no-store' });
+    if (getRes.ok) {
+      const existing = await getRes.json();
+      if (existing && existing.sha) sha = existing.sha;
+    } else if (getRes.status === 401) {
+      throw new Error('Ongeldig of verlopen GitHub Token (status 401).');
+    } else if (getRes.status === 404) {
+      throw new Error(`Repository ${GITHUB_OWNER}/${GITHUB_REPO} niet gevonden of geen toegang met dit token (status 404).`);
+    }
+
+    const body = {
+      message,
+      content: toBase64Utf8(contentStr)
+    };
+    if (sha) body.sha = sha;
+
+    const putRes = await fetch(url, {
+      method: 'PUT',
+      headers: ghHeaders(token),
+      body: JSON.stringify(body)
+    });
+
+    if (!putRes.ok) {
+      const errJson = await putRes.json().catch(() => ({}));
+      throw new Error(`Opslaan van ${path} mislukt (status ${putRes.status}): ${errJson.message || 'onbekende fout'}`);
+    }
+  }
+
+  async function triggerDispatchOrFallback(token, eventType, payload, fallbackFilePath, fallbackJsonStr, commitMsg) {
+    const dispatchRes = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/dispatches`, {
+      method: 'POST',
+      headers: ghHeaders(token),
+      body: JSON.stringify({
+        event_type: eventType,
+        client_payload: payload
+      })
+    });
+
+    if (dispatchRes.status === 204) {
+      return 'via workflow';
+    }
+
+    if (dispatchRes.status === 401) {
+      throw new Error('Ongeldig of verlopen GitHub Token (status 401).');
+    }
+
+    await upsertRepoFile(token, fallbackFilePath, fallbackJsonStr, commitMsg);
+    return 'direct opgeslagen';
+  }
+
+  async function syncClientsToGithub() {
+    const token = document.getElementById('gh-token').value.trim();
+    if (!token) {
+      alert('Vul je GitHub Token in om codes op te slaan.');
+      return;
+    }
+    localStorage.setItem('gh_admin_token', token);
+
+    const payloadUsers = clientCodes.map(code => ({ code }));
+    try {
+      const mode = await triggerDispatchOrFallback(
+        token,
+        'update_users',
+        { users: payloadUsers },
+        'users.json',
+        JSON.stringify(payloadUsers, null, 2) + '\n',
+        'Update users.json vanuit app'
+      );
+      alert(`Codes opgeslagen (${mode})!`);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function sendTradeFromAdmin() {
+    const token = document.getElementById('gh-token').value.trim();
+    const symbol = document.getElementById('t-symbol').value.trim().toUpperCase();
+    const side = document.getElementById('t-side').value;
+    const entry = document.getElementById('t-entry').value.trim();
+    const sl = document.getElementById('t-sl').value.trim();
+    const tp = document.getElementById('t-tp').value.trim();
+
+    if (!token || !symbol || !entry) {
+      alert('Vul minimaal je GitHub Token, Symbol en Entry in.');
+      return;
+    }
+    localStorage.setItem('gh_admin_token', token);
+
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+    const signalPayload = {
+      id: 'sig-' + Date.now(),
+      symbol,
+      side,
+      entry,
+      sl,
+      tp,
+      time: timeStr
+    };
+
+    try {
+      const mode = await triggerDispatchOrFallback(
+        token,
+        'new_trade',
+        signalPayload,
+        'signal.json',
+        JSON.stringify(signalPayload, null, 2) + '\n',
+        `Nieuw signaal: ${symbol} ${side}`
+      );
+      renderSignal(signalPayload);
+      lastSeenSignalId = signalPayload.id;
+      localStorage.setItem('last_signal_id', signalPayload.id);
+      alert(`Trade verzonden (${mode})!`);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  // === MELDINGEN & GELUID ===
+  async function enableAlerts() {
+    playLoudAlarm();
+    if (!('Notification' in window)) {
+      alert('Op iPhone: zet deze pagina eerst via Safari op je beginscherm.');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    refreshBadge();
+    if (perm === 'granted') alert('Meldingen en geluid staan aan!');
+  }
+
+  function refreshBadge() {
+    const badge = document.getElementById('notif-badge');
+    const btn = document.getElementById('btn-enable');
+    if (!badge || !btn) return;
+    if ('Notification' in window && Notification.permission === 'granted') {
+      badge.textContent = 'Meldingen AAN';
+      badge.className = 'badge on';
+      btn.textContent = '✅ Meldingen zijn actief';
+    }
+  }
+
+  function playLoudAlarm() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') ctx.resume();
+    [950, 1250, 950, 1400].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.16);
+      gain.gain.setValueAtTime(0.9, ctx.currentTime + idx * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + idx * 0.16 + 0.15);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.16);
+      osc.stop(ctx.currentTime + idx * 0.16 + 0.16);
+    });
+  }
+
+  async function checkLatestSignal(isInitialLoad) {
+    const data = await fetchFreshJson('signal.json');
+    if (!data || !data.id) return;
+
+    renderSignal(data);
+
+    if (data.id !== lastSeenSignalId) {
+      lastSeenSignalId = data.id;
+      localStorage.setItem('last_signal_id', data.id);
+
+      if (!isInitialLoad && localStorage.getItem('signal_code')) {
+        playLoudAlarm();
+        if ('Notification' in window && Notification.permission === 'granted') {
+          new Notification(`🚨 ${data.symbol} (${data.side})`, {
+            body: `Entry: ${data.entry} | SL: ${data.sl} | TP: ${data.tp}`,
+            vibrate: [600, 200, 600]
+          });
+        }
+      }
+    }
+  }
+
+  function renderSignal(data) {
+    const box = document.getElementById('trade-card');
+    if (!box) return;
+    const isSell = String(data.side || '').toUpperCase().includes('SELL');
+    box.className = isSell ? 'trade-box sell' : 'trade-box';
+    box.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="font-size:1.05rem;">${data.symbol || 'TRADE'} • ${data.side || ''}</strong>
+        <span style="font-size:0.78rem; color:#94a3b8;">${data.time || ''}</span>
+      </div>
+      <div style="margin-top:8px; font-size:0.92rem; line-height:1.5;">
+        Entry: <b>${data.entry || '-'}</b><br>
+        Stop Loss: <b>${data.sl || '-'}</b><br>
+        Take Profit: <b>${data.tp || '-'}</b>
+      </div>
+    `;
+    document.getElementById('last-id').textContent = 'ID: ' + data.id;
+  }
+</script>
+</body>
+</html>
